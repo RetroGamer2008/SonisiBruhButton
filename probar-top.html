@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Probar el Top online · Bruh Button</title>
+<script src="config.js"></script>
+<style>
+  body { font-family: "Comic Sans MS", "Comic Sans", "Segoe UI", Tahoma, Arial, sans-serif; background: #fff; color: #000;
+         max-width: 720px; margin: 0 auto; padding: 24px 16px 48px; line-height: 1.45; }
+  h1 { font-size: 26px; margin: 0 0 4px; }
+  p.sub { margin: 0 0 20px; color: #444; }
+  .paso { border: 3px solid #000; padding: 12px 14px; margin: 0 0 12px; }
+  .paso b { display: block; font-size: 18px; }
+  .paso small { color: #333; display: block; margin-top: 4px; }
+  .ok   { background: #e6f7e6; }
+  .mal  { background: #fde8e8; }
+  .esp  { background: #f2f2f2; }
+  #resumen { font-size: 20px; font-weight: bold; margin: 18px 0; padding: 14px; border: 3px solid #000; }
+  code { background: #eee; padding: 1px 5px; }
+  button { font: inherit; font-weight: bold; padding: 8px 16px; border: 3px solid #000; background: #fff; cursor: pointer; }
+  button:hover { background: #ffd800; }
+</style>
+</head>
+<body>
+<h1>Probar el Top online</h1>
+<p class="sub">Esta página revisa tu <code>config.js</code> y tu servidor de Supabase. No guarda ni borra ningún puntaje.</p>
+<div id="pasos"></div>
+<div id="resumen" class="esp">Revisando…</div>
+<button id="otra" type="button">Volver a probar</button>
+
+<script>
+(function () {
+  "use strict";
+  var CFG = window.BRUH_CONFIG || {};
+  var URL_BASE = String(CFG.supabaseUrl || "").replace(/\/+$/, "");
+  var CLAVE = String(CFG.supabaseKey || "");
+
+  function llamar(fn, cuerpo) {
+    var h = { "Content-Type": "application/json", "apikey": CLAVE };
+    if (CLAVE.indexOf("eyJ") === 0) h["Authorization"] = "Bearer " + CLAVE;
+    return fetch(URL_BASE + "/rest/v1/rpc/" + fn, { method: "POST", headers: h, body: JSON.stringify(cuerpo), cache: "no-store" })
+      .then(function (r) {
+        return r.text().then(function (txt) {
+          var j = null; try { j = JSON.parse(txt); } catch (e) { /* no era JSON */ }
+          return { estado: r.status, json: j };
+        });
+      }, function () { return { estado: 0, json: null }; });
+  }
+
+  var cont = document.getElementById("pasos"), res = document.getElementById("resumen");
+  function paso(titulo) {
+    var d = document.createElement("div"); d.className = "paso esp";
+    d.innerHTML = "<b></b><small>Probando…</small>";
+    d.firstChild.textContent = titulo; cont.appendChild(d);
+    return function (ok, detalle) { d.className = "paso " + (ok ? "ok" : "mal"); d.firstChild.textContent = (ok ? "✔ " : "✘ ") + titulo; d.lastChild.textContent = detalle; return ok; };
+  }
+  function fallo(estado, nombreFuncion) {
+    if (estado === 0) return "No se pudo llegar al servidor. Revisa que supabaseUrl esté bien escrita (https://...supabase.co), tu conexión a internet y que el proyecto no esté pausado.";
+    if (estado === 401 || estado === 403) return "El servidor rechazó la clave. Revisa supabaseKey en config.js: debe ser la clave anon / publishable (no la service_role).";
+    if (estado === 404) return "El servidor no encuentra la función " + nombreFuncion + ". Pega el supabase.sql ACTUAL completo en Supabase → SQL Editor → Run (aunque ya lo hubieras ejecutado antes).";
+    return "El servidor respondió con el error " + estado + ".";
+  }
+
+  function probar() {
+    cont.textContent = ""; res.className = "esp"; res.textContent = "Revisando…";
+    var p1 = paso("config.js tiene la URL y la clave");
+    if (!/^https?:\/\//.test(URL_BASE) || CLAVE.length < 10) {
+      p1(false, "Faltan valores. Abre config.js y rellena supabaseUrl y supabaseKey (mira el README, paso 3 y 4).");
+      res.className = "mal"; res.textContent = "El juego usará un Top LOCAL hasta que completes config.js."; return;
+    }
+    p1(true, "URL: " + URL_BASE + " · clave: " + CLAVE.slice(0, 6) + "…" + CLAVE.slice(-4));
+
+    var p2 = paso("El servidor responde y la función get_top existe");
+    llamar("get_top", { p_limit: 3 }).then(function (r) {
+      if (r.estado !== 200) { p2(false, fallo(r.estado, "get_top")); return false; }
+      var n = Array.isArray(r.json) ? r.json.length : 0;
+      p2(true, "Conectado. El Top tiene registros visibles: " + n + (n ? " (el primero: " + r.json[0].name + ")" : "") + ".");
+      return true;
+    }).then(function (ok) {
+      if (!ok) return false;
+      var p3 = paso("submit_score existe y acepta la skin (versión nueva del SQL)");
+      return llamar("submit_score", { p_name: "", p_score: 0, p_token: "prueba", p_skin: "sonisi" }).then(function (r) {
+        if (r.estado !== 200) { p3(false, fallo(r.estado, "submit_score con skin")); return false; }
+        if (!r.json || r.json.estado !== "nombre_invalido") { p3(false, "Respondió algo inesperado: " + JSON.stringify(r.json)); return false; }
+        p3(true, "Correcto (se probó con un nombre vacío a propósito, así que no guardó nada).");
+        return true;
+      });
+    }).then(function (ok) {
+      if (!ok) return false;
+      var p4 = paso("delete_score existe");
+      return llamar("delete_score", { p_token: "x" }).then(function (r) {
+        if (r.estado !== 200) { p4(false, fallo(r.estado, "delete_score")); return false; }
+        if (!r.json || r.json.estado !== "token_invalido") { p4(false, "Respondió algo inesperado: " + JSON.stringify(r.json)); return false; }
+        p4(true, "Correcto (se probó con una llave inválida a propósito, así que no borró nada).");
+        return true;
+      });
+    }).then(function (ok) {
+      if (ok) { res.className = "ok"; res.textContent = "Todo listo: tu Top es GLOBAL. Cualquier jugador que abra el juego verá los mismos puntajes."; }
+      else { res.className = "mal"; res.textContent = "Todavía no está listo. Arregla el punto marcado con ✘ y pulsa «Volver a probar»."; }
+    });
+  }
+  document.getElementById("otra").addEventListener("click", probar);
+  probar();
+})();
+</script>
+</body>
+</html>
